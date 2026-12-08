@@ -50,7 +50,8 @@
   #skins .window { flex: 1; overflow: hidden; border: 1px solid var(--accent); border-radius: 4px; background: rgba(0,0,0,.45); }
   #skins .track { display: flex; transition: transform .3s ease; }
   #skins .slide { min-width: 100%; padding: 10px; }
-  #skins .preview { height: 230px; display: flex; align-items: center; justify-content: center; border: 1px dashed #57534e; border-radius: 4px; color: #78716c; font-size: .9rem; }
+  #skins .preview { height: 282px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: radial-gradient(ellipse at 50% 60%, #2a0d0d, #080303 75%); }
+  #skins .skinView { display: block; width: 140px; height: 270px; image-rendering: pixelated; }
   #skinName { font-size: 1.2rem; color: #e7e5e4; min-height: 1.5em; }
   #dots { display: flex; justify-content: center; gap: 8px; }
   #dots i { width: 9px; height: 9px; border-radius: 50%; background: #44403c; }
@@ -125,6 +126,7 @@ const W = 480, H = 270, FOV = 0.66;
 const ctx = $('view').getContext('2d', { alpha: false });
 const depth = new Array(W);
 const keys = {};
+let thirdPerson = false;   // F5 switches between first and third person
 let skin = '#b91c1c', peer = null, hostConn = null, conns = [], isHost = true;
 let me, world, myId = 'host', running = false, last = 0, frame = 0;
 
@@ -138,6 +140,8 @@ function show(id) {
   bg.style.display = sub ? 'block' : 'none';
   if (sub) bg.play().catch(() => {}); else bg.pause();
   if (id === 'menu') mv.play().catch(() => {}); else mv.pause();
+  cancelAnimationFrame(previewRaf);
+  if (id === 'skins') previewRaf = requestAnimationFrame(previewLoop);
 }
 document.querySelector('#menu video').addEventListener('playing', e => e.target.classList.add('on'), { once: true });
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
@@ -151,7 +155,7 @@ const SKINS = [
 ];
 let skinIndex = 0;
 try { skinIndex = +localStorage.getItem('humanation-skin') || 0; } catch (e) {}
-$('track').innerHTML = SKINS.map(() => '<div class="slide"><div class="preview">Character coming soon</div></div>').join('');
+$('track').innerHTML = SKINS.map(() => '<div class="slide"><div class="preview"><canvas class="skinView" width="140" height="270"></canvas></div></div>').join('');
 $('dots').innerHTML = SKINS.map(() => '<i></i>').join('');
 function setSkin(i) {
   skinIndex = (i % SKINS.length + SKINS.length) % SKINS.length;
@@ -164,6 +168,28 @@ function setSkin(i) {
 $('skinPrev').onclick = () => setSkin(skinIndex - 1);
 $('skinNext').onclick = () => setSkin(skinIndex + 1);
 setSkin(skinIndex);
+
+/* the character spins slowly in the skin menu so you can see the front and the back */
+let previewRaf = 0, previewModel = null;
+function renderPreview(cv, now) {
+  previewModel = previewModel || playerModel(0, false);
+  const saved = me;
+  me = { x: 0, y: 0, a: 0 };                                           // camera looks along +x
+  px.fill(rgb(10, 4, 5)); zbuf.fill(0);
+  const ring = Array.from({ length: 14 }, (_, i) => [1.05 + Math.cos(i * Math.PI / 7) * .2, .002, Math.sin(i * Math.PI / 7) * .2]);
+  const floor = [];
+  for (let i = 1; i + 1 < ring.length; i++) floor.push(prepare([ring[0], ring[i], ring[i+1], [34,12,12]]));
+  triangles(floor, 1, .46, 1);
+  triangles(place(previewModel, 1.05, 0, Math.PI + now / 1000 * .8), 1, .46, 0);
+  me = saved;
+  ctx.putImageData(screenImage, 0, 0);
+  cv.getContext('2d').drawImage($('view'), (W - 140) / 2, 0, 140, 270, 0, 0, 140, 270);
+}
+function previewLoop(now) {
+  const cv = document.querySelectorAll('.skinView')[skinIndex];
+  if (cv) renderPreview(cv, now);
+  previewRaf = requestAnimationFrame(previewLoop);
+}
 
 /* ---------- sound ---------- */
 let audio;
@@ -184,7 +210,7 @@ function begin() {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   audio.resume();
   me = { x: 2.5, y: 9.5, a: 0, col: skin };
-  running = true; beatAt = 0; show(null);
+  running = true; thirdPerson = false; for (const k in trail) delete trail[k]; beatAt = 0; show(null);
   scareUntil = 0; lastSeen = null;
   last = performance.now();
   cancelAnimationFrame(frame);
@@ -261,6 +287,7 @@ onkeydown = e => {
     if (k === 'q') setSkin(skinIndex - 1);
     if (k === 'e') setSkin(skinIndex + 1);
   }
+  if (e.key === 'F5' && running) { e.preventDefault(); if (!e.repeat) thirdPerson = !thirdPerson; }
   keys[e.key.toLowerCase()] = true; if (running && e.key.startsWith('Arrow')) e.preventDefault(); };
 onkeyup = e => keys[e.key.toLowerCase()] = false;
 onblur = () => Object.keys(keys).forEach(k => keys[k] = false);
@@ -679,11 +706,175 @@ function place(model, mx, my, yaw) {
   const fx = Math.cos(yaw), fy = Math.sin(yaw);
   return model.map(([a, b, c, col, glow]) => prepare([...[a, b, c].map(([x, y, z]) => [mx + fx*z - fy*x, y, my + fy*z + fx*x]), col, glow]));
 }
-function friend(col) {
-  const out = [], c = [1,3,5].map(i => parseInt(col.slice(i, i + 2), 16));
-  block(out, 0, .55, .28, .16, .2, .13, c); block(out, .55, .76, .18, .16, .17, .15, c);
-  block(out, .58, .71, .1, .1, .01, .01, [220,180,150], 0, .086);
-  return out;
+/* ---------- the player character: ONE single mesh (x = side, y = up, z = forward) ---------- */
+const PC = {
+  JACKET: [54,40,36], JACKET2: [72,54,47], JACKET3: [34,24,22],
+  TEE: [158,134,118], TEE2: [112,84,72], INK: [28,20,21],
+  PANTS: [50,37,32], PANTS2: [66,50,42], PANTS3: [28,20,19],
+  STRAP: [30,24,23], BELT: [22,17,17], SILVER: [178,178,184],
+  BOOT: [18,16,16], SOLE: [48,44,42],
+  HAIR: [20,14,16], HAIR2: [38,28,29],
+  SKIN: [208,186,172], SHADE: [172,146,136], EYE: [26,18,20], WHITE: [208,200,194], LIP: [140,98,94]
+};
+function playerModel(time, walking) {
+  const out = [], K = PC, step = walking ? Math.sin(time * 7) : 0;
+  let sd = 11; const rr = () => (sd = sd * 16807 % 2147483647) / 2147483647;   // same "random" torn edges every time
+  const jit = (c, k = 14) => c.map(n => Math.max(0, n + (rr() - .5) * k));
+  const lerp3 = (a, b, t) => a.map((n, i) => n + (b[i] - n) * t);
+
+  /* ----- legs: baggy cargo pants + chunky boots ----- */
+  const legX = (side, y) => side * (.07 + .025 * (.46 - y) / .39), legR = y => .06 + .03 * (.46 - y) / .39;
+  for (const side of [-1, 1]) {
+    const f = step * side * .075, legZ = y => f * (.46 - y) / .39;
+    limb(out, [side*.07, .46, 0], [side*.095, .07, f], .06, .09, K.PANTS);
+    for (let i = 0; i < 14; i++) {                                   // frayed hems
+      const t = rr() * 4 | 0, u = (rr() * 2 - 1) * .09, len = .012 + rr() * .03;
+      block(out, .07 - len, .072, .016, .012, .014, .01, jit(i % 3 ? K.PANTS3 : K.PANTS), t < 2 ? side*.095 + u : side*.095 + (t === 2 ? -.09 : .09), t < 2 ? f + (t ? .09 : -.09) : f + u);
+    }
+    block(out, 0, .016, .13, .13, .21, .185, K.SOLE, side*.095, f + .045);
+    block(out, .016, .075, .115, .12, .19, .16, K.BOOT, side*.095, f + .045);
+    block(out, .03, .052, .095, .095, .04, .035, [34,31,31], side*.095, f + .125);
+    for (const [y0, y1] of [[.29, .39], [.15, .26]]) {               // cargo pockets on the outside
+      const ym = (y0 + y1) / 2, x = legX(side, ym) + side * (legR(ym) + .02), z = legZ(ym) + .005;
+      block(out, y0, y1, .04, .04, .1, .1, jit(K.PANTS2), x, z);
+      block(out, y1 - .022, y1, .046, .046, .106, .106, K.PANTS3, x, z);
+      block(out, y0 + .012, y0 + .03, .048, .048, .022, .022, K.SILVER, x, z + .036);
+    }
+    block(out, .26, .45, .022, .022, .01, .01, K.STRAP, legX(side, .35) + side*.035, legZ(.35) + legR(.35) + .005);   // hanging strap
+    block(out, .245, .27, .03, .03, .014, .014, K.SILVER, legX(side, .35) + side*.035, legZ(.35) + legR(.35) + .006);
+    for (let i = 0; i < 7; i++) {                                    // worn patches front and back
+      const y = .1 + rr() * .27, w = .015 + rr() * .03, h = .012 + rr() * .03, back = i % 2, x = legX(side, y) + (rr() - .5) * .05;
+      block(out, y, y + h, w, w, .006, .006, jit(i % 3 ? K.PANTS3 : K.PANTS2), x, legZ(y) + (back ? -1 : 1) * (legR(y) + .003));
+    }
+    block(out, .32, .39, .055, .055, .01, .01, K.PANTS2, legX(side, .355), legZ(.355) - legR(.355) - .005);   // back pocket
+    block(out, .335, .345, .055, .055, .012, .012, K.PANTS3, legX(side, .355), legZ(.355) - legR(.355) - .005);
+  }
+  block(out, .36, .465, .27, .27, .125, .125, K.PANTS, 0, 0);
+  /* belt, buckle, hanging chain */
+  block(out, .435, .468, .274, .274, .132, .132, K.BELT, 0, 0);
+  block(out, .436, .468, .05, .05, .01, .01, K.SILVER, 0, .069);
+  block(out, .445, .459, .03, .03, .012, .012, K.BELT, 0, .069);
+  for (let i = -5; i <= 5; i++) if (Math.abs(i) > 2) block(out, .447, .456, .007, .007, .006, .006, K.SILVER, i*.026, .067);
+  block(out, .375, .44, .02, .02, .008, .008, K.BELT, -.075, .069);
+  const chain = [[.128,.452,.062],[.150,.41,.078],[.158,.36,.082],[.154,.32,.078],[.142,.29,.072]];
+  chain.forEach((p, i) => { block(out, p[1] - .007, p[1] + .007, .014, .014, .012, .012, K.SILVER, p[0], p[2]); if (i) limb(out, chain[i-1], p, .004, .004, K.SILVER); });
+
+  /* ----- torso: dirty tee with a print, under an open torn hoodie ----- */
+  block(out, .44, .69, .19, .19, .09, .09, K.TEE, 0, 0);
+  const zt = .0475;
+  block(out, .50, .66, .012, .012, .006, .006, K.INK, 0, zt);
+  for (const side of [-1, 1]) for (const [a, b] of [[[0,.655],[.055,.68]], [[0,.62],[.052,.645]], [[0,.575],[.045,.605]], [[0,.54],[.035,.505]], [[0,.52],[.02,.49]]])
+    limb(out, [side*a[0], a[1], zt], [side*b[0], b[1], zt], .0045, .0025, K.INK);
+  for (let i = 0; i < 10; i++) { const w = .008 + rr() * .02, y = .45 + rr() * .22; block(out, y, y + w, w, w, .006, .006, K.TEE2, (rr() - .5) * .16, zt - .001); }
+  for (let i = 0; i < 9; i++) block(out, .42 - rr() * .03, .445, .016, .012, .01, .01, jit(K.TEE), -.08 + i*.02, .045);   // torn hem
+  /* jacket: back, two sides, two front panels */
+  block(out, .47, .69, .235, .255, .03, .03, K.JACKET, 0, -.052);
+  for (const side of [-1, 1]) {
+    block(out, .47, .69, .03, .03, .1, .1, K.JACKET, side*.107, 0);
+    block(out, .47, .69, .075, .085, .03, .03, K.JACKET, side*.085, .052);
+    for (let k = 0; k < 5; k++) { const len = .012 + rr() * .045; block(out, .47 - len, .47, .014, .012, .03, .03, jit(k % 2 ? K.JACKET3 : K.JACKET, 10), side*(.05 + k*.017), .052); }
+    for (let k = 0; k < 4; k++) { const len = .012 + rr() * .04; block(out, .47 - len, .47, .03, .03, .014, .012, jit(K.JACKET3, 10), side*.107, -.04 + k*.026); }
+  }
+  for (let k = 0; k < 13; k++) { const len = .012 + rr() * .05; block(out, .47 - len, .47, .015, .012, .03, .03, jit(k % 3 ? K.JACKET : K.JACKET3, 10), -.105 + k*.0175, -.052); }
+  block(out, .68, .705, .26, .2, .12, .105, K.JACKET2, 0, 0);                                    // shoulders
+  block(out, .47, .69, .006, .006, .005, .005, K.SILVER, .0455, .0695);                         // zipper
+  block(out, .605, .625, .012, .012, .008, .008, K.SILVER, .0455, .071);
+  for (let i = 0; i < 9; i++) { const y = .5 + rr() * .17, w = .012 + rr() * .03; block(out, y, y + w, w, w, .004, .004, jit(K.JACKET3, 8), (rr() < .5 ? -1 : 1) * (.05 + rr() * .06), .0695); }   // holes on the front
+  /* back of the jacket */
+  block(out, .47, .69, .006, .006, .004, .004, K.JACKET3, 0, -.0675);                            // seam
+  block(out, .565, .572, .23, .23, .004, .004, K.JACKET3, 0, -.0675);
+  block(out, .50, .64, .012, .012, .004, .004, [24,17,17], 0, -.0685);                           // faded mark
+  block(out, .58, .592, .07, .07, .004, .004, [24,17,17], 0, -.0685);
+  for (let i = 0; i < 10; i++) { const y = .48 + rr() * .19, w = .014 + rr() * .035; block(out, y, y + w, w, w, .004, .004, jit(i % 2 ? K.JACKET3 : K.JACKET2, 10), (rr() - .5) * .2, -.0685); }
+  /* hood: bunched behind the neck + collar at the front, strings hanging */
+  block(out, .615, .74, .2, .16, .115, .09, K.JACKET2, 0, -.05);
+  for (let i = 0; i < 6; i++) { const len = .01 + rr() * .03; block(out, .615 - len, .62, .02, .016, .02, .016, jit(K.JACKET3, 10), -.075 + i*.03, -.085 + (i % 2) * .05); }
+  for (const side of [-1, 1]) {
+    block(out, .65, .72, .042, .04, .1, .09, K.JACKET2, side*.072, -.005);
+    limb(out, [side*.052, .665, .06], [side*.058, .545, .068], .004, .004, [150,138,128]);
+    block(out, .525, .548, .01, .01, .01, .01, [150,138,128], side*.058, .068);
+  }
+  /* neck, necklace with a cross */
+  block(out, .69, .74, .05, .05, .05, .05, K.SKIN, 0, .005);
+  const neck = [[-.034,.712,.034],[.034,.712,.034],[.034,.712,-.024],[-.034,.712,-.024]];
+  neck.forEach((p, i) => limb(out, p, neck[(i+1) % 4], .003, .003, K.SILVER));
+  limb(out, [-.036, .706, .034], [0, .612, .054], .003, .003, K.SILVER);
+  limb(out, [.036, .706, .034], [0, .612, .054], .003, .003, K.SILVER);
+  block(out, .572, .612, .007, .007, .005, .005, K.SILVER, 0, .0575);
+  block(out, .592, .600, .024, .024, .005, .005, K.SILVER, 0, .0575);
+
+  /* ----- arms: huge torn sleeves ----- */
+  for (const side of [-1, 1]) {
+    const sw = -step * side * .05;
+    const sh = [side*.125, .665, 0], el = [side*.15, .50, .012 + sw*.5], wr = [side*.158, .355, .03 + sw];
+    limb(out, sh, el, .044, .047, K.JACKET);
+    limb(out, el, wr, .047, .05, K.JACKET);
+    for (const [a, b, t, r] of [[sh, el, .35, .046], [sh, el, .72, .047], [el, wr, .3, .049], [el, wr, .62, .05]]) {
+      const p = lerp3(a, b, t), q = lerp3(a, b, t + .06);
+      limb(out, p, q, r + .004, r + .004, t > .5 ? K.JACKET2 : K.JACKET3);
+    }
+    block(out, .335, .375, .106, .106, .106, .106, K.JACKET3, wr[0], wr[2]);                       // cuff
+    for (let i = 0; i < 12; i++) { const len = .012 + rr() * .03, a = rr() * Math.PI * 2; block(out, .335 - len, .34, .014, .012, .014, .012, jit(K.JACKET3, 10), wr[0] + Math.cos(a)*.052, wr[2] + Math.sin(a)*.052); }
+    block(out, .285, .34, .05, .056, .03, .034, K.SKIN, wr[0], wr[2] + .004);                     // hand
+    for (let i = 0; i < 4; i++) { const x = wr[0] + (i - 1.5) * .0115, z = wr[2] + .006, ext = i === 1 || i === 2 ? .052 : .042; limb(out, [x, .288, z], [x, .288 - ext, z + .008], .0065, .0045, K.SKIN); }
+    limb(out, [wr[0] - side*.022, .318, wr[2] + .008], [wr[0] - side*.034, .285, wr[2] + .022], .008, .005, K.SKIN);
+  }
+
+  /* ----- head: pale face, sleepy eyes, messy black hair ----- */
+  block(out, .73, .86, .095, .115, .095, .108, K.SKIN, 0, .005);
+  for (const side of [-1, 1]) block(out, .775, .8, .012, .012, .022, .022, K.SKIN, side*.0605, .005);
+  const hf = y => .005 + (.095 + .013 * (y - .73) / .13) / 2;
+  const face = (pts, col, lift = .003) => {
+    const p = pts.map(([x, y]) => [x, y, hf(y) + lift]);
+    for (let i = 1; i + 1 < p.length; i++) out.push([p[0], p[i], p[i+1], col]);
+  };
+  for (const side of [-1, 1]) {
+    const x = side * .027, xi = x - side * .017, xo = x + side * .017;
+    face([[x-.014,.796],[x+.014,.796],[x+.014,.788],[x-.014,.788]], K.WHITE);
+    face([[x-.007,.796],[x+.007,.796],[x+.007,.788],[x-.007,.788]], K.EYE, .005);
+    face([[x-.016,.7995],[x+.016,.7995],[x+.016,.794],[x-.016,.794]], K.EYE, .006);
+    face([[xi,.806],[xo,.811],[xo,.8145],[xi,.8095]], K.EYE, .004);
+    face([[x-.016,.786],[x+.016,.786],[x+.014,.781],[x-.014,.781]], K.SHADE, .003);
+  }
+  face([[-.005,.79],[.005,.79],[.006,.774],[-.006,.774]], K.SHADE, .004);
+  face([[-.007,.776],[.007,.776],[.006,.772],[-.006,.772]], [150,110,102], .0055);
+  face([[-.014,.762],[.014,.762],[.013,.7585],[-.013,.7585]], K.LIP, .004);
+  block(out, .835, .905, .118, .108, .112, .104, K.HAIR, 0, .003);
+  block(out, .745, .86, .124, .124, .05, .05, K.HAIR, 0, -.048);
+  for (const side of [-1, 1]) block(out, .775, .86, .02, .02, .09, .09, K.HAIR, side*.062, 0);
+  for (let i = 0; i < 26; i++) {                                    // messy spikes all around
+    const a = rr() * Math.PI * 2, r = .045 + rr() * .015, len = .03 + rr() * .04;
+    const b = [Math.cos(a)*r, .85 + rr() * .05, .005 + Math.sin(a)*r];
+    limb(out, b, [b[0] + Math.cos(a)*len, b[1] + (rr() - .35) * .05, b[2] + Math.sin(a)*len], .013, .003, rr() < .3 ? K.HAIR2 : K.HAIR);
+  }
+  for (let i = 0; i < 9; i++) {                                     // bangs over the forehead
+    const x = -.05 + i*.0125, low = Math.abs(x) < .02 ? -.02 : 0;
+    limb(out, [x, .868, .052], [x*1.1 + (rr() - .5) * .012, .818 + rr() * .035 + low, .069 + rr() * .008], .011, .003, i % 3 ? K.HAIR : K.HAIR2);
+  }
+  for (let i = 0; i < 12; i++) {                                    // back of the hair down to the hood
+    const x = -.055 + i*.01;
+    limb(out, [x, .81, -.05], [x*1.15, .715 + rr() * .04, -.078 - rr() * .01], .012, .003, i % 3 ? K.HAIR : K.HAIR2);
+  }
+  for (const side of [-1, 1]) for (let i = 0; i < 3; i++)           // strands by the cheeks
+    limb(out, [side*.058, .82, .02 - i*.02], [side*(.066 + rr()*.01), .745 + rr() * .03, .025 - i*.025], .01, .003, K.HAIR);
+  // the game view is stretched wider than tall, so slim the whole mesh sideways to keep him tall and thin
+  const slim = p => [p[0] * .74, p[1], p[2] * .74];
+  return out.map(([a, b, c, col, glow]) => [slim(a), slim(b), slim(c), col, glow]);
+}
+// the pose is rebuilt 30 times a second at most and shared by everybody
+let poseAt = -1; const poseCache = [null, null];
+function playerPose(now, walking) {
+  const tick = now * .03 | 0;
+  if (tick !== poseAt) { poseAt = tick; poseCache[0] = poseCache[1] = null; }
+  const k = walking ? 1 : 0;
+  return poseCache[k] || (poseCache[k] = playerModel(tick / 30, walking));
+}
+const trail = {};
+function isWalking(id, x, y, now) {
+  const t = trail[id] || (trail[id] = { x, y, at: -1000 });
+  if (Math.hypot(x - t.x, y - t.y) > .002) t.at = now;
+  t.x = x; t.y = y;
+  return now - t.at < 150;
 }
 // his pose only needs updating 30 times a second
 let poseTick = -1, pose, poseWalking;
@@ -702,14 +893,26 @@ function draw(now) {
     const x = me.x + Math.cos(me.a) * .58, y = me.y + Math.sin(me.a) * .58;
     triangles(place(monsterPose(now, false), x, y, me.a + Math.PI + shake), 1, .76 + shake, 1.1);
   } else {
+    const real = { x: me.x, y: me.y };
+    if (thirdPerson) {      // camera floats behind you, stops before walls and furniture
+      let back = 0;
+      for (let d = .15; d <= 1.3; d += .15) {
+        const cx = real.x - Math.cos(me.a) * d, cy = real.y - Math.sin(me.a) * d;
+        if ([[-.12,-.12],[.12,-.12],[-.12,.12],[.12,.12]].some(([i, j]) => blocked(cx + i, cy + j))) break;
+        back = d;
+      }
+      me.x = real.x - Math.cos(me.a) * back; me.y = real.y - Math.sin(me.a) * back;
+    }
     floorAndCeiling(flicker);
     walls(flicker);
     triangles(furniture, flicker);
     for (const id in world.players) {
       const p = world.players[id];
-      if (id !== myId && !p.dead) triangles(place(friend(p.col), p.x, p.y, p.a || 0), flicker);
+      if (id !== myId && !p.dead && Math.hypot(p.x - me.x, p.y - me.y) < 9) triangles(place(playerPose(now, isWalking(id, p.x, p.y, now)), p.x, p.y, p.a || 0), flicker);
     }
     triangles(place(monsterPose(now, now - movedAt < 200), world.m.x, world.m.y, heading), flicker);
+    if (thirdPerson && !world.players[myId]?.dead) triangles(place(playerPose(now, isWalking('me', real.x, real.y, now)), real.x, real.y, me.a), flicker);   // your own character
+    me.x = real.x; me.y = real.y;
   }
   ctx.putImageData(screenImage, 0, 0);
 }
