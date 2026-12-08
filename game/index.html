@@ -42,6 +42,19 @@
   /* dimmed + blurred copy of the menu video behind Multiplayer / Skins / Settings */
   #bgvid { display: none; position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .4; filter: blur(14px); transform: scale(1.08); z-index: -1; pointer-events: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ---- skin slider ---- */
+  #skins .picker { display: flex; align-items: center; gap: 8px; }
+  #skins .picker button { flex: none; width: 64px; padding: 10px 0; font-size: 1rem; line-height: 1.2; }
+  #skins .picker button small { display: block; font-size: .75rem; color: #a8a29e; }
+  #skins .window { flex: 1; overflow: hidden; border: 1px solid var(--accent); border-radius: 4px; background: rgba(0,0,0,.45); }
+  #skins .track { display: flex; transition: transform .3s ease; }
+  #skins .slide { min-width: 100%; padding: 10px; }
+  #skins .preview { height: 230px; display: flex; align-items: center; justify-content: center; border: 1px dashed #57534e; border-radius: 4px; color: #78716c; font-size: .9rem; }
+  #skinName { font-size: 1.2rem; color: #e7e5e4; min-height: 1.5em; }
+  #dots { display: flex; justify-content: center; gap: 8px; }
+  #dots i { width: 9px; height: 9px; border-radius: 50%; background: #44403c; }
+  #dots i.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 </style>
 </head>
 <body>
@@ -71,11 +84,14 @@
 </section>
 
 <section class="screen" id="skins">
-  <h2>Choose your cloak</h2>
-  <button data-skin="#b91c1c" class="selected">Blood</button>
-  <button data-skin="#15803d">Swamp</button>
-  <button data-skin="#7e22ce">Witch</button>
-  <button data-skin="#d97706">Ember</button>
+  <h2>Choose your character</h2>
+  <div class="picker">
+    <button id="skinPrev" aria-label="Previous skin">&#9664;<small>Q</small></button>
+    <div class="window"><div class="track" id="track"></div></div>
+    <button id="skinNext" aria-label="Next skin">&#9654;<small>E</small></button>
+  </div>
+  <p id="skinName"></p>
+  <div id="dots"></div>
   <button data-go="menu">Back</button>
 </section>
 
@@ -128,11 +144,26 @@ document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => {
   if (b.dataset.go === 'menu') disconnect();
   show(b.dataset.go);
 });
-document.querySelectorAll('[data-skin]').forEach(b => b.onclick = () => {
-  skin = b.dataset.skin;
-  document.documentElement.style.setProperty('--accent', skin);
-  document.querySelectorAll('[data-skin]').forEach(o => o.classList.toggle('selected', o === b));
-});
+/* ---------- skin slider (Q = left, E = right) ---------- */
+// To add a skin later: add a line here. `color` is only used for what other players see for now.
+const SKINS = [
+  { name: 'Player character', color: '#b91c1c' }   // default skin for everyone
+];
+let skinIndex = 0;
+try { skinIndex = +localStorage.getItem('humanation-skin') || 0; } catch (e) {}
+$('track').innerHTML = SKINS.map(() => '<div class="slide"><div class="preview">Character coming soon</div></div>').join('');
+$('dots').innerHTML = SKINS.map(() => '<i></i>').join('');
+function setSkin(i) {
+  skinIndex = (i % SKINS.length + SKINS.length) % SKINS.length;
+  skin = SKINS[skinIndex].color;
+  $('track').style.transform = 'translateX(' + (-100 * skinIndex) + '%)';
+  $('skinName').textContent = SKINS[skinIndex].name;
+  document.querySelectorAll('#dots i').forEach((d, n) => d.classList.toggle('on', n === skinIndex));
+  try { localStorage.setItem('humanation-skin', skinIndex); } catch (e) {}
+}
+$('skinPrev').onclick = () => setSkin(skinIndex - 1);
+$('skinNext').onclick = () => setSkin(skinIndex + 1);
+setSkin(skinIndex);
 
 /* ---------- sound ---------- */
 let audio;
@@ -224,7 +255,13 @@ $('start').onclick = () => {
 };
 
 /* ---------- controls ---------- */
-onkeydown = e => { keys[e.key.toLowerCase()] = true; if (running && e.key.startsWith('Arrow')) e.preventDefault(); };
+onkeydown = e => {
+  if ($('skins').classList.contains('active') && !e.repeat) {
+    const k = e.key.toLowerCase();
+    if (k === 'q') setSkin(skinIndex - 1);
+    if (k === 'e') setSkin(skinIndex + 1);
+  }
+  keys[e.key.toLowerCase()] = true; if (running && e.key.startsWith('Arrow')) e.preventDefault(); };
 onkeyup = e => keys[e.key.toLowerCase()] = false;
 onblur = () => Object.keys(keys).forEach(k => keys[k] = false);
 $('view').onclick = () => $('view').requestPointerLock?.();
