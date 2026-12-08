@@ -34,7 +34,7 @@
   #menu.screen { max-width: none; padding: 0; gap: 0; justify-content: center; align-items: center; }
   #menu.screen.active { display: flex; position: fixed; inset: 0; background: #000; }
   #menu .stage { position: relative; width: min(100vw, calc(100vh * 1672 / 941)); aspect-ratio: 1672 / 941; }
-  #menu .stage img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  #menu .stage img, #menu .stage video { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; pointer-events: none; }
   #menu .stage button { position: absolute; left: 34.09%; width: 31.7%; height: 7.97%; padding: 0; border: 0; border-radius: 2px; background: transparent; box-shadow: none; cursor: pointer; }
   #menu .stage button:hover, #menu .stage button:focus-visible { background: rgba(255, 40, 40, .14); box-shadow: 0 0 22px rgba(255, 40, 40, .75), inset 0 0 0 2px rgba(255, 90, 90, .9); outline: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -44,7 +44,7 @@
 
 <main class="screen active" id="menu">
   <div class="stage">
-    <img src="menu.jpg" alt="" draggable="false">
+    <video src="menu.mp4" poster="menu.jpg" autoplay loop muted playsinline disablepictureinpicture preload="auto" aria-hidden="true"></video>
     <h1 class="sr">HUMANATION</h1>
     <p class="sr">Don't let HumanFries find you.</p>
     <button id="solo" style="top:40.38%"><span class="sr">Play alone</span></button>
